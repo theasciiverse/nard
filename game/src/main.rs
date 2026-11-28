@@ -5,6 +5,7 @@ mod app;
 mod assets;
 mod ornament;
 mod rules;
+mod save;
 mod term;
 mod ui;
 
@@ -44,7 +45,13 @@ const OPPONENTS: [(&str, Option<Strength>); 4] = [
 ];
 
 /// Rows of choices on the start screen.
-const START_ROWS: usize = 3;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Row {
+    Continue,
+    Opponent,
+    Colour,
+    Jacoby,
+}
 
 enum Mode {
     Start,
@@ -57,6 +64,10 @@ struct Screen {
     colour: Side,
     jacoby: bool,
     row: usize,
+    /// A game left unfinished, as saved.
+    saved: Option<String>,
+    /// The game as last written, so it is written only when it changes.
+    written: String,
     help: Option<u16>,
     cursor: Cursor,
     layout: Layout,
@@ -78,6 +89,8 @@ impl Screen {
             colour: Side::White,
             jacoby: false,
             row: 0,
+            saved: None,
+            written: String::new(),
             help: None,
             cursor: Cursor { col: 7, row: 1 },
             layout: Layout::default(),
@@ -91,7 +104,89 @@ impl Screen {
         }
     }
 
+    fn rows(&self) -> Vec<Row> {
+        let mut rows = Vec::new();
+        if self.saved.is_some() {
+            rows.push(Row::Continue);
+        }
+        rows.extend([Row::Opponent, Row::Colour, Row::Jacoby]);
+        rows
+    }
+
+    fn row(&self) -> Row {
+        let rows = self.rows();
+        rows[self.row.min(rows.len() - 1)]
+    }
+
+    /// The start screen's choices, kept from the last time.
+    fn load_settings(&mut self) {
+        let Some(text) = save::read("settings") else { return };
+        if let Some(o) = save::field(&text, "opponent").and_then(|v| OPPONENTS.iter().position(|(n, _)| *n == v)) {
+            self.opponent = o;
+        }
+        if save::field(&text, "colour") == Some("black") {
+            self.colour = Side::Black;
+        }
+        self.jacoby = save::field(&text, "jacoby") == Some("true");
+        self.ornate = save::field(&text, "ornament") != Some("false");
+    }
+
+    fn save_settings(&self) {
+        if self.demo {
+            return;
+        }
+        let text = format!(
+            "opponent {}\ncolour {}\njacoby {}\nornament {}\n",
+            OPPONENTS[self.opponent].0,
+            self.colour.name().to_lowercase(),
+            self.jacoby,
+            self.ornate
+        );
+        if let Err(e) = save::write("settings", &text) {
+            log::warn!("settings not saved: {e}");
+        }
+    }
+
+    /// Writes the game in play to the state folder when it has changed.
+    fn save_game(&mut self) {
+        let Mode::Play(app) = &self.mode else { return };
+        if app.demo {
+            return;
+        }
+        let text = app.snapshot();
+        if text == self.written {
+            return;
+        }
+        match save::write("game", &text) {
+            Ok(()) => log::debug!("game saved: turn {}, {}", app.turn, save::field(&text, "phase").unwrap_or("")),
+            Err(e) => log::warn!("game not saved: {e}"),
+        }
+        self.written = text;
+    }
+
+    fn continue_game(&mut self, now: Instant) {
+        let Some(text) = self.saved.take() else { return };
+        let rng = ChaCha8Rng::seed_from_u64(self.rng.random());
+        match App::restore(&text, rng, self.computer.take(), now) {
+            Ok(app) => {
+                self.cursor = Cursor { col: 7, row: 1 };
+                self.placed = None;
+                self.written = text;
+                self.mode = Mode::Play(Box::new(app));
+            }
+            Err((e, computer)) => {
+                log::error!("the saved game cannot be read: {e}");
+                self.computer = computer;
+                save::remove("game");
+                self.row = 0;
+            }
+        }
+    }
+
     fn start_game(&mut self, now: Instant) {
+        if !self.demo {
+            self.save_settings();
+        }
         let seats = if self.demo {
             [Player::Computer(Strength::Hard), Player::Computer(Strength::Normal)]
         } else {
@@ -110,32 +205,42 @@ impl Screen {
         self.cursor = Cursor { col: 7, row: 1 };
         self.placed = None;
         self.mode = Mode::Play(Box::new(app));
+        self.saved = None;
+        self.save_game();
     }
 
     fn back_to_menu(&mut self) {
+        self.save_game();
         if let Mode::Play(app) = std::mem::replace(&mut self.mode, Mode::Start) {
+            if !app.demo {
+                self.saved = Some(app.snapshot());
+            }
             self.computer = app.into_computer();
         }
+        self.row = 0;
     }
 
     fn start_key(&mut self, key: KeyCode, now: Instant) {
         match key {
             KeyCode::Up | KeyCode::Char('k') => self.row = self.row.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => self.row = (self.row + 1).min(START_ROWS - 1),
-            KeyCode::Tab => self.row = (self.row + 1) % START_ROWS,
+            KeyCode::Down | KeyCode::Char('j') => self.row = (self.row + 1).min(self.rows().len() - 1),
+            KeyCode::Tab => self.row = (self.row + 1) % self.rows().len(),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h') | KeyCode::Char('l') => {
                 let back = matches!(key, KeyCode::Left | KeyCode::Char('h'));
-                match self.row {
-                    0 => {
+                match self.row() {
+                    Row::Continue => return,
+                    Row::Opponent => {
                         let n = OPPONENTS.len();
                         self.opponent = (self.opponent + if back { n - 1 } else { 1 }) % n;
                     }
-                    1 => self.colour = self.colour.other(),
-                    _ => self.jacoby = !self.jacoby,
+                    Row::Colour => self.colour = self.colour.other(),
+                    Row::Jacoby => self.jacoby = !self.jacoby,
                 }
                 log::info!("start screen: opponent {}, colour {:?}, Jacoby {}", OPPONENTS[self.opponent].0, self.colour, self.jacoby);
             }
+            KeyCode::Enter | KeyCode::Char(' ') if self.row() == Row::Continue => self.continue_game(now),
             KeyCode::Enter | KeyCode::Char(' ') => self.start_game(now),
+            KeyCode::Char('c') => self.continue_game(now),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             _ => {}
         }
@@ -150,7 +255,7 @@ impl Screen {
         };
         match key {
             KeyCode::Char('q') => self.quit = true,
-            KeyCode::Char('m') => self.back_to_menu(),
+            KeyCode::Char('m') => return self.back_to_menu(),
             KeyCode::Char('o') => self.ornate = !self.ornate,
             KeyCode::Left | KeyCode::Char('h') => self.cursor = self.cursor.moved(-1, 0),
             KeyCode::Right | KeyCode::Char('l') => self.cursor = self.cursor.moved(1, 0),
@@ -227,6 +332,7 @@ impl term::Program for Screen {
         if let Mode::Play(app) = &mut self.mode {
             app.tick(now);
         }
+        self.save_game();
         self.place_cursor();
     }
 
@@ -248,7 +354,9 @@ impl term::Program for Screen {
         if self.help.is_some() {
             return;
         }
-        let Mode::Play(app) = &mut self.mode else { return self.start_game(now) };
+        let Mode::Play(app) = &mut self.mode else {
+            return if self.row() == Row::Continue { self.continue_game(now) } else { self.start_game(now) };
+        };
         let spot = self.layout.spot_at(x, y);
         let on_dice = self.layout.dice.contains((x, y).into());
         match app.phase {
@@ -291,7 +399,8 @@ fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
     let cursor = Color::Rgb(0x38, 0xbd, 0xf8);
     let base = Style::new().bg(SURFACE);
     buf.set_style(area, base.fg(text));
-    let (w, h) = (74.min(area.width), 17.min(area.height));
+    let rows = s.rows();
+    let (w, h) = (74.min(area.width), (15 + 2 * rows.len() as u16 - 4).min(area.height));
     let r = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
     let block = Block::bordered().border_type(BorderType::Rounded).border_style(base.fg(Color::Rgb(0x3f, 0x3f, 0x46)));
     let inner = block.inner(r);
@@ -302,19 +411,48 @@ fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
     };
     line(buf, 1, "● ○  N A R D  ○ ●", base.fg(primary).add_modifier(Modifier::BOLD));
     line(buf, 2, "backgammon · money play with the doubling cube", base.fg(muted));
-    let choice = |i: usize| if s.row == i { base.fg(cursor).add_modifier(Modifier::BOLD) } else { base.fg(text) };
-    let opponent = if s.computer.is_none() && OPPONENTS[s.opponent].1.is_some() { "a friend (no engine)" } else { OPPONENTS[s.opponent].0 };
-    line(buf, 5, &format!("Opponent   ◀  {opponent:<20} ▶"), choice(0));
-    let colour = format!("{} {}", if s.colour == Side::White { "●" } else { "○" }, s.colour.name());
-    line(buf, 7, &format!("You play   ◀  {colour:<20} ▶"), choice(1));
-    let jacoby = if s.jacoby { "on" } else { "off" };
-    line(buf, 9, &format!("Jacoby     ◀  {jacoby:<20} ▶"), choice(2));
-    line(buf, 12, "[Enter] play   [↑↓←→] choose   [F1] rules   [Q] quit", base.fg(muted));
+    let at = s.row.min(rows.len() - 1);
+    let mut y = 5;
+    for (i, row) in rows.iter().enumerate() {
+        let style = if i == at { base.fg(cursor).add_modifier(Modifier::BOLD) } else { base.fg(text) };
+        let text = match row {
+            Row::Continue => format!("Continue   ▶  {:<20}  ", saved_summary(s.saved.as_deref().unwrap_or(""))),
+            Row::Opponent => {
+                let o = if s.computer.is_none() && OPPONENTS[s.opponent].1.is_some() { "a friend (no engine)" } else { OPPONENTS[s.opponent].0 };
+                format!("Opponent   ◀  {o:<20} ▶")
+            }
+            Row::Colour => {
+                let c = format!("{} {}", if s.colour == Side::White { "●" } else { "○" }, s.colour.name());
+                format!("You play   ◀  {c:<20} ▶")
+            }
+            Row::Jacoby => format!("Jacoby     ◀  {:<20} ▶", if s.jacoby { "on" } else { "off" }),
+        };
+        line(buf, y, &text, style);
+        y += 2;
+    }
+    let enter = if rows[at] == Row::Continue { "[Enter] continue" } else { "[Enter] new game" };
+    line(buf, y + 1, &format!("{enter}   [↑↓←→] choose   [F1] rules   [Q] quit"), base.fg(muted));
+    y += 3;
     let credit = match &s.engine_error {
         Some(e) => format!("engine unavailable: {e}"),
         None => "engine: bgsage (Mark Higgins) · look: Backgammon TUI (Pouya Hadidi)".into(),
     };
-    line(buf, 14, &credit, base.fg(muted));
+    line(buf, y, &credit, base.fg(muted));
+}
+
+/// A saved game in a few words: the round, the score and who plays.
+fn saved_summary(text: &str) -> String {
+    let turn = match save::field(text, "phase") {
+        Some("next") => "next game".to_string(),
+        _ => format!("round {}", save::field(text, "turn").unwrap_or("1")),
+    };
+    let score: Vec<&str> = save::field(text, "score").unwrap_or("0 0").split_whitespace().collect();
+    let seats: Vec<&str> = save::field(text, "seats").unwrap_or("").split_whitespace().collect();
+    let who = match seats.iter().find(|&&p| p != "human") {
+        Some(strength) => format!("vs Sage · {strength}"),
+        None => "two players".into(),
+    };
+    format!("{turn} · ● {} ○ {} · {who}", score.first().unwrap_or(&"0"), score.get(1).unwrap_or(&"0"))
 }
 
 fn draw_help(top: &mut u16, area: Rect, buf: &mut ratatui::buffer::Buffer) {
@@ -367,14 +505,27 @@ fn main() {
         }
     };
     let mut screen = Screen::new(seed, demo, computer, engine_error);
-    screen.ornate = !args.iter().any(|a| a == "--plain");
+    if !demo {
+        screen.load_settings();
+        screen.saved = save::read("game");
+        if screen.saved.is_some() {
+            log::info!("a saved game is waiting: {}", saved_summary(screen.saved.as_deref().unwrap_or("")));
+        }
+    }
+    if args.iter().any(|a| a == "--plain") {
+        screen.ornate = false;
+    }
     if args.iter().any(|a| a == "--jacoby") {
         screen.jacoby = true;
     }
     if demo {
         screen.start_game(Instant::now());
     }
-    if let Err(e) = term::run(&mut screen) {
+    let result = term::run(&mut screen);
+    // Quitting from a game, or Ctrl+C, leaves it saved to go on with.
+    screen.save_game();
+    screen.save_settings();
+    if let Err(e) = result {
         eprintln!("nard: {e}");
         std::process::exit(1);
     }

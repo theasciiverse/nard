@@ -22,6 +22,11 @@ gammons and backgammons, the score kept across the session.
   and UTF-8; O switches the braille ornament off for fonts that draw it
   badly.
 
+A game is saved as it goes: quit in the middle and the start screen offers
+to continue it, with the same dice and the score kept. The game and the
+start screen's choices live in `~/.local/state/nard` (`XDG_STATE_HOME`;
+`LOCALAPPDATA` on Windows).
+
 The Jacoby rule is an option on the start screen (or `--jacoby`): until
 the cube is turned, gammons and backgammons count as single games, and the
 computer plays and doubles knowing it.

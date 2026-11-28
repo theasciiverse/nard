@@ -56,7 +56,7 @@ KEYS
   D                     double, before throwing
   Y or N                take or pass a double
   O                     the braille ornament on or off
-  M                     back to the menu
+  M                     back to the menu (the game is kept to continue)
   F1 or ?               these rules
   Q                     quit
 
@@ -65,6 +65,15 @@ KEYS
 
   A man can travel with both dice in one go: pick it up and choose the point
   where it ends; the computer works out the way.
+
+SAVED GAMES
+
+  A game is saved as it goes, so quitting, M or a closed window leave it
+  waiting: the start screen offers to continue it, with the same dice if a
+  turn was being played and the score kept. Starting a new game replaces
+  it. The start screen's choices are kept too. Both live in the state
+  folder: XDG_STATE_HOME/nard, or ~/.local/state/nard (on Windows
+  LOCALAPPDATA\nard); NARD_STATE names another.
 
 OPTIONS
 

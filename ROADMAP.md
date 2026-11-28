@@ -13,7 +13,7 @@ complete; what is listed below is still to come. 1.0.0 is when it is all in.
 ## 0.8.0: money play finished
 
 - [x] The Jacoby rule, as an option
-- [ ] Saving a game and going on with it later
+- [x] Saving a game and going on with it later
 - [ ] Bigger men on the larger board sizes
 
 ## 0.9.0: looks

@@ -452,6 +452,105 @@ impl App {
         }
     }
 
+    /// The game as text, to go on with later. A turn being played is kept
+    /// from its throw: the dice stay, the hops made so far do not.
+    pub fn snapshot(&self) -> String {
+        let seat = |p: Player| match p {
+            Player::Human => "human",
+            Player::Computer(s) => s.name(),
+        };
+        let side = |s: Side| s.name().to_lowercase();
+        let phase = match self.phase {
+            Phase::Opening { .. } | Phase::Over { .. } => "next",
+            Phase::ToRoll { .. } => "roll",
+            Phase::Offered { .. } => "offered",
+            _ => "play",
+        };
+        let mut out = String::from("nard-save 1\n");
+        out += &format!("seats {} {}\n", seat(self.seats[0]), seat(self.seats[1]));
+        out += &format!("view {}\n", side(self.view));
+        out += &format!("jacoby {}\n", self.jacoby);
+        out += &format!("score {} {}\n", self.score[0], self.score[1]);
+        out += &format!("phase {phase}\n");
+        out += &format!("turn {}\n", self.turn);
+        out += &format!("to-move {}\n", side(self.pos.to_move));
+        for s in [Side::White, Side::Black] {
+            let men: Vec<String> = self.pos.side(s).iter().map(u8::to_string).collect();
+            out += &format!("men-{} {}\n", side(s), men.join(" "));
+        }
+        let owner = self.cube.owner.map_or("centre".to_string(), side);
+        out += &format!("cube {} {owner}\n", self.cube.value);
+        if phase == "play"
+            && let Some((a, b)) = self.dice
+        {
+            out += &format!("dice {a} {b}\n");
+        }
+        // A turn that could not move is thrown again on the way back in, and
+        // says so again then.
+        let history = match self.phase {
+            Phase::NoMove { .. } => &self.history[..self.history.len().saturating_sub(1)],
+            _ => &self.history[..],
+        };
+        for t in history {
+            out += &format!("history {} {} {} {}\n", side(t.side), t.dice.0, t.dice.1, t.play);
+        }
+        out
+    }
+
+    /// A game saved by `snapshot`, going on from where it was left.
+    pub fn restore(text: &str, rng: ChaCha8Rng, computer: Option<Computer>, now: Instant)
+                   -> Result<App, (String, Option<Computer>)> {
+        match parse(text) {
+            Ok(saved) => Ok(App::from_saved(saved, rng, computer, now)),
+            Err(e) => Err((e, computer)),
+        }
+    }
+
+    fn from_saved(saved: Saved, rng: ChaCha8Rng, computer: Option<Computer>, now: Instant) -> App {
+        let mut app = App {
+            seats: saved.seats,
+            view: saved.view,
+            pos: saved.pos,
+            cube: saved.cube,
+            dice: saved.dice,
+            plays: Vec::new(),
+            partial: Vec::new(),
+            picked: None,
+            phase: Phase::Choosing,
+            turn: saved.turn,
+            history: saved.history,
+            score: saved.score,
+            message: String::new(),
+            demo: false,
+            jacoby: saved.jacoby,
+            rng,
+            computer,
+        };
+        match saved.phase.as_str() {
+            "roll" => {
+                app.phase = Phase::ToRoll { since: now };
+                app.message = format!("Game resumed. {}", app.roll_prompt());
+            }
+            "offered" => {
+                let (doubler, taker) = (app.pos.to_move, app.pos.to_move.other());
+                app.message = format!("Game resumed. {} doubles to {}", app.name(doubler), app.cube.value * 2);
+                if app.player(taker) == Player::Human {
+                    app.message += &format!(". {}: take (y) or pass (n)?", app.name(taker));
+                }
+                app.phase = Phase::Offered { since: now };
+            }
+            "play" => {
+                app.begin_play(now);
+                if matches!(app.phase, Phase::Choosing) {
+                    app.message = "Game resumed with the same dice".into();
+                }
+            }
+            _ => app.new_game(now),
+        }
+        log::info!("game resumed: {:?}, turn {}, phase {}, score {:?}", app.seats, app.turn, saved.phase, app.score);
+        app
+    }
+
     /// The dice not yet used in this turn.
     pub fn dice_left(&self) -> Vec<u8> {
         let Some((a, b)) = self.dice else { return Vec::new() };
@@ -469,6 +568,98 @@ impl App {
         }
         left
     }
+}
+
+struct Saved {
+    seats: [Player; 2],
+    view: Side,
+    jacoby: bool,
+    score: [u32; 2],
+    phase: String,
+    turn: u32,
+    pos: Position,
+    cube: Cube,
+    dice: Option<(u8, u8)>,
+    history: Vec<Turn>,
+}
+
+fn parse(text: &str) -> Result<Saved, String> {
+    use crate::save::{field, fields};
+    if text.lines().next() != Some("nard-save 1") {
+        return Err("not a saved game this version of Nard reads".into());
+    }
+    let need = |key: &str| field(text, key).ok_or(format!("no {key} in the saved game"));
+    let side = |v: &str| match v {
+        "white" => Ok(Side::White),
+        "black" => Ok(Side::Black),
+        _ => Err(format!("no side called {v}")),
+    };
+    let seat = |v: &str| match v {
+        "human" => Ok(Player::Human),
+        "easy" => Ok(Player::Computer(Strength::Easy)),
+        "normal" => Ok(Player::Computer(Strength::Normal)),
+        "hard" => Ok(Player::Computer(Strength::Hard)),
+        _ => Err(format!("no player called {v}")),
+    };
+    let numbers = |v: &str| -> Result<Vec<u32>, String> {
+        v.split_whitespace().map(|n| n.parse().map_err(|_| format!("{n} is not a number"))).collect()
+    };
+    let seats: Vec<&str> = need("seats")?.split_whitespace().collect();
+    if seats.len() != 2 {
+        return Err("two seats wanted".into());
+    }
+    let score = numbers(need("score")?)?;
+    let mut pos = Position::start();
+    pos.to_move = side(need("to-move")?)?;
+    for s in [Side::White, Side::Black] {
+        let men = numbers(need(&format!("men-{}", s.name().to_lowercase()))?)?;
+        if men.len() != 26 || men.iter().sum::<u32>() != rules::MEN as u32 {
+            return Err(format!("{} does not have 15 men on 26 places", s.name()));
+        }
+        for (i, n) in men.into_iter().enumerate() {
+            pos.men[s.index()][i] = n as u8;
+        }
+    }
+    let cube: Vec<&str> = need("cube")?.split_whitespace().collect();
+    let value: u32 = cube.first().and_then(|v| v.parse().ok()).filter(|v: &u32| v.is_power_of_two() && *v <= 64)
+        .ok_or("a cube value of 1 to 64 wanted")?;
+    let owner = match cube.get(1) {
+        Some(&"centre") | None => None,
+        Some(v) => Some(side(v)?),
+    };
+    let jacoby = need("jacoby")? == "true";
+    let dice = match field(text, "dice") {
+        Some(v) => match numbers(v)?.as_slice() {
+            &[a, b] if (1..=6).contains(&a) && (1..=6).contains(&b) => Some((a as u8, b as u8)),
+            _ => return Err("two dice of 1 to 6 wanted".into()),
+        },
+        None => None,
+    };
+    let phase = need("phase")?.to_string();
+    if phase == "play" && dice.is_none() {
+        return Err("a turn in play without its dice".into());
+    }
+    let mut history = Vec::new();
+    for h in fields(text, "history") {
+        let mut parts = h.splitn(4, ' ');
+        let (Some(s), Some(a), Some(b)) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!("a history line too short: {h}"));
+        };
+        let die = |d: &str| d.parse::<u8>().ok().filter(|d| (1..=6).contains(d)).ok_or(format!("{d} is not a die"));
+        history.push(Turn { side: side(s)?, dice: (die(a)?, die(b)?), play: parts.next().unwrap_or("").to_string() });
+    }
+    Ok(Saved {
+        seats: [seat(seats[0])?, seat(seats[1])?],
+        view: side(need("view")?)?,
+        jacoby,
+        score: [*score.first().unwrap_or(&0), *score.get(1).unwrap_or(&0)],
+        phase,
+        turn: need("turn")?.parse().map_err(|_| "a turn number wanted")?,
+        pos,
+        cube: Cube { value, owner, jacoby },
+        dice,
+        history,
+    })
 }
 
 #[cfg(test)]
@@ -533,6 +724,78 @@ mod tests {
         app.answer(false, now);
         assert!(matches!(app.phase, Phase::Over { .. }));
         assert_eq!(app.score[first.other().index()], 1);
+    }
+
+    /// Saved at every phase of a game and read back: the same position,
+    /// cube, dice, score and history, and the game goes on.
+    #[test]
+    fn saved_and_resumed_at_every_phase() {
+        let mut app = friends();
+        app.jacoby = true;
+        app.cube.jacoby = true;
+        app.score = [3, 1];
+        let mut now = Instant::now();
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..400 {
+            now += Duration::from_millis(700);
+            app.tick(now);
+            match app.phase {
+                Phase::ToRoll { .. } if app.turn % 5 == 0 && app.cube.may_double(app.pos.to_move) => app.double(now),
+                Phase::ToRoll { .. } => app.throw(now),
+                Phase::Offered { .. } => app.answer(true, now),
+                Phase::Choosing if app.partial.is_empty() && !app.sources().is_empty() => {
+                    let from = app.sources()[0];
+                    let (_, chain) = app.targets(from)[0].clone();
+                    app.place(chain);
+                }
+                Phase::Choosing => {
+                    let play = app.plays.iter().find(|p| p.hops.starts_with(&app.partial)).unwrap().clone();
+                    app.partial = play.hops;
+                    app.phase = Phase::Done;
+                }
+                Phase::Done => app.confirm(now),
+                Phase::Over { .. } => break,
+                _ => {}
+            }
+            let text = app.snapshot();
+            let kind = crate::save::field(&text, "phase").unwrap().to_string();
+            seen.insert(kind.clone());
+            let back = App::restore(&text, ChaCha8Rng::seed_from_u64(9), None, now).ok().unwrap();
+            assert_eq!(back.score, app.score);
+            assert_eq!(back.jacoby, app.jacoby);
+            if kind != "next" {
+                assert_eq!(back.pos.men, app.pos.men);
+                assert_eq!(back.pos.to_move, app.pos.to_move);
+                assert_eq!(back.cube, app.cube);
+                assert_eq!(back.turn, app.turn);
+            }
+            if kind == "play" {
+                assert_eq!(back.dice, app.dice);
+                assert!(matches!(back.phase, Phase::Choosing | Phase::NoMove { .. }), "{:?}", back.phase);
+            }
+            if kind != "next" {
+                assert_eq!(back.snapshot().lines().filter(|l| l.starts_with("history")).count(),
+                           text.lines().filter(|l| l.starts_with("history")).count());
+            }
+        }
+        for kind in ["roll", "offered", "play"] {
+            assert!(seen.contains(kind), "never saved in phase {kind}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_broken_save_is_refused() {
+        let app = friends();
+        let good = app.snapshot();
+        assert!(App::restore(&good, ChaCha8Rng::seed_from_u64(1), None, Instant::now()).is_ok());
+        for broken in [
+            good.replace("nard-save 1", "nard-save 9"),
+            good.replace("men-white 0", "men-white 1"),
+            good.replace("cube 1", "cube 3"),
+            good.lines().filter(|l| !l.starts_with("seats")).collect::<Vec<_>>().join("\n"),
+        ] {
+            assert!(App::restore(&broken, ChaCha8Rng::seed_from_u64(1), None, Instant::now()).is_err(), "{broken}");
+        }
     }
 
     /// Whole games between two computers through the engine: every play
