@@ -18,7 +18,8 @@ gammons and backgammons, the score kept across the session.
   Enter finishes the turn, Esc takes back a move.
 - F1 for the rules of backgammon and the cube, and the keys.
 - The board scales with the terminal and stays centred: 100x26 at the
-  least, larger points and the ornament on larger screens. True colour
+  least, larger points with round counters for men and the ornament on
+  larger screens. True colour
   and UTF-8; O switches the braille ornament off for fonts that draw it
   badly.
 

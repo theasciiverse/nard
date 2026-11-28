@@ -68,6 +68,41 @@ fn man_colour(side: Side) -> Color {
     }
 }
 
+/// How many cells wide a man is drawn in a space `room` cells wide: a
+/// round counter (`◖███◗`) on the larger boards, a single glyph else.
+fn man_width(room: u16) -> u16 {
+    match room {
+        7.. => 5,
+        5..=6 => 3,
+        _ => 1,
+    }
+}
+
+/// One man, centred in `r` on row `y`, `w` cells wide: a single glyph, or
+/// a counter of half discs and a full middle. `count` writes a number on it
+/// (the size of a stack too tall to show).
+fn man(buf: &mut Buffer, r: Rect, y: u16, side: Side, w: u16, colour: Color, count: Option<u8>) {
+    if w == 1 {
+        let text = count.map_or(man_glyph(side).to_string(), |n| n.to_string());
+        centred(buf, r, y, &text, bold(colour));
+        return;
+    }
+    let label = count.map(|n| n.to_string()).unwrap_or_default();
+    // A count wider than the middle widens the counter by a cell.
+    let middle = (w - 2).max(label.chars().count() as u16);
+    let x = r.x + r.width.saturating_sub(middle + 2) / 2;
+    put(buf, x, y, "◖", bold(colour), r.right());
+    let start = (middle - label.chars().count() as u16) / 2;
+    for i in 0..middle {
+        let cx = x + 1 + i;
+        match label.chars().nth(i.wrapping_sub(start) as usize).filter(|_| i >= start) {
+            Some(c) => put(buf, cx, y, &c.to_string(), Style::new().fg(SURFACE).bg(colour).add_modifier(Modifier::BOLD), r.right()),
+            None => put(buf, cx, y, "█", fg(colour), r.right()),
+        }
+    }
+    put(buf, x + 1 + middle, y, "◗", bold(colour), r.right());
+}
+
 /// Sizes for one step of the scaling layout.
 #[derive(Clone, Copy, Debug)]
 struct Step {
@@ -338,7 +373,7 @@ fn draw_board(app: &App, lights: &Lights, step: Step, rows: u16, rim: bool, r: R
         }
     }
     let bar = Rect::new(bar_x, inner.y, step.bar, 2 * point_h);
-    draw_bar(app, &pos, lights.at(Spot::Bar), rows, bar, buf);
+    draw_bar(app, &pos, lights.at(Spot::Bar), rows, man_width(step.point - 2), bar, buf);
     layout.spots.push((bar, Spot::Bar));
     let tray = Rect::new(tray_x, inner.y, step.tray, 2 * point_h);
     draw_tray(app, &pos, lights.at(Spot::Off), rows, tray, buf);
@@ -379,34 +414,37 @@ fn draw_point(app: &App, pos: &crate::rules::Position, spot: Spot, top: bool, ro
     let slot_y = |slot: u16| if top { men_y + slot } else { men_y + rows - 1 - slot };
     let held = holder(app, pos, spot);
     if let Some((side, n)) = held {
-        let style = if light.picked {
-            bold(SELECTED)
+        let colour = if light.picked {
+            SELECTED
         } else if light.hit {
-            bold(WARNING)
+            WARNING
         } else {
-            bold(man_colour(side))
+            man_colour(side)
         };
-        let n = n as u16;
-        for slot in 0..n.min(rows) {
-            let text = if n > rows && slot == rows - 1 { format!("{n}") } else { man_glyph(side).to_string() };
-            centred(buf, inner, slot_y(slot), &text, style);
+        let w = man_width(inner.width);
+        let n16 = n as u16;
+        for slot in 0..n16.min(rows) {
+            let count = (n16 > rows && slot == rows - 1).then_some(n);
+            man(buf, inner, slot_y(slot), side, w, colour, count);
         }
     }
     if light.target && !light.hit {
         let slot = held.map_or(0, |(_, n)| n as u16);
         if slot < rows {
-            centred(buf, inner, slot_y(slot), "◌", bold(LEGAL));
+            let w = man_width(inner.width);
+            let ghost = if w == 1 { "◌".to_string() } else { format!("◖{}◗", "░".repeat(w as usize - 2)) };
+            centred(buf, inner, slot_y(slot), &ghost, bold(LEGAL));
         }
     }
 }
 
-/// Men in a column of the bar or tray: a glyph per man, the count if more.
-fn stack(buf: &mut Buffer, r: Rect, ys: impl Iterator<Item = u16>, side: Side, n: u8, style: Style) {
+/// Men in a column of the bar: one a row, `w` wide, the count if more.
+fn stack(buf: &mut Buffer, r: Rect, ys: impl Iterator<Item = u16>, side: Side, n: u8, w: u16, colour: Color) {
     let ys: Vec<u16> = ys.collect();
     let room = ys.len() as u8;
     for (i, &y) in ys.iter().enumerate().take(n.min(room) as usize) {
-        let text = if n > room && i + 1 == room as usize { format!("{n}") } else { man_glyph(side).to_string() };
-        centred(buf, r, y, &text, style);
+        let count = (n > room && i + 1 == room as usize).then_some(n);
+        man(buf, r, y, side, w, colour, count);
     }
 }
 
@@ -418,16 +456,17 @@ fn cube_style() -> Style {
     Style::new().fg(SURFACE).bg(TEXT).add_modifier(Modifier::BOLD)
 }
 
-fn draw_bar(app: &App, pos: &crate::rules::Position, light: Light, rows: u16, r: Rect, buf: &mut Buffer) {
+fn draw_bar(app: &App, pos: &crate::rules::Position, light: Light, rows: u16, man_w: u16, r: Rect, buf: &mut Buffer) {
     let inner = boxed(buf, r, BorderType::Plain, light.border(BRASS_DIM));
     let half = rows + 2;
     let wide = inner.width >= 7;
     let (bottom, top) = (app.view, app.view.other());
     // The bottom side's men on the bar wait in the top half, where they enter.
-    let style = |side: Side| if light.picked && side == app.pos.to_move { bold(SELECTED) } else { bold(man_colour(side)) };
+    let colour = |side: Side| if light.picked && side == app.pos.to_move { SELECTED } else { man_colour(side) };
+    let w = man_w.min(man_width(inner.width));
     let label = |side: Side| if wide { format!("{}-BAR", &side.name()[..1]) } else { man_glyph(side).to_string() };
     centred(buf, inner, inner.y, &label(bottom), fg(MUTED));
-    stack(buf, inner, inner.y + 1..inner.y + half, bottom, pos.side(bottom)[BAR], style(bottom));
+    stack(buf, inner, inner.y + 1..inner.y + half, bottom, pos.side(bottom)[BAR], w, colour(bottom));
     let mid = inner.y + half;
     let name = if light.cursor { "[BAR]" } else { "BAR" };
     centred(buf, inner, mid, name, light.label().patch(if light.cursor || light.source { Style::new() } else { fg(BORDER) }));
@@ -436,7 +475,7 @@ fn draw_bar(app: &App, pos: &crate::rules::Position, light: Light, rows: u16, r:
     }
     let bottom_y = mid + 2;
     centred(buf, inner, bottom_y + half - 1, &label(top), fg(MUTED));
-    stack(buf, inner, (bottom_y..bottom_y + half - 1).rev(), top, pos.side(top)[BAR], style(top));
+    stack(buf, inner, (bottom_y..bottom_y + half - 1).rev(), top, pos.side(top)[BAR], w, colour(top));
 }
 
 fn draw_tray(app: &App, pos: &crate::rules::Position, light: Light, _rows: u16, r: Rect, buf: &mut Buffer) {
@@ -827,6 +866,19 @@ pub mod tests {
             }
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn men_grow_with_the_points() {
+        assert_eq!((man_width(7), man_width(5), man_width(3)), (5, 3, 1));
+        let r = Rect::new(0, 0, 7, 4);
+        let mut buf = Buffer::empty(r);
+        man(&mut buf, r, 0, Side::White, 5, WHITE_MAN, None);
+        man(&mut buf, r, 1, Side::Black, 5, BLACK_MAN, Some(12));
+        man(&mut buf, r, 2, Side::Black, 3, BLACK_MAN, Some(15));
+        man(&mut buf, r, 3, Side::White, 1, WHITE_MAN, None);
+        let rows: Vec<String> = text(&buf).lines().map(str::to_string).collect();
+        assert_eq!(rows, [" ◖███◗ ", " ◖12█◗ ", " ◖15◗  ", "   ●   "]);
     }
 
     #[test]

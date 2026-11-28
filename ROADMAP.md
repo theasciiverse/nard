@@ -14,7 +14,7 @@ complete; what is listed below is still to come. 1.0.0 is when it is all in.
 
 - [x] The Jacoby rule, as an option
 - [x] Saving a game and going on with it later
-- [ ] Bigger men on the larger board sizes
+- [x] Bigger men on the larger board sizes
 
 ## 0.9.0: looks
 
