@@ -22,6 +22,10 @@ gammons and backgammons, the score kept across the session.
   larger screens. True colour and UTF-8; O switches the braille ornament
   off for fonts that draw it badly.
 
+Four boards, T to change: the Tavla (walnut and brass), Club (green baize
+in saddle leather), Ebony (mother-of-pearl and silver) and Phosphor (green
+and amber on a black screen). The choice is kept.
+
 A game is saved as it goes: quit in the middle and the start screen offers
 to continue it, with the same dice and the score kept. The game and the
 start screen's choices live in `~/.local/state/nard` (`XDG_STATE_HOME`;
@@ -32,7 +36,7 @@ the cube is turned, gammons and backgammons count as single games, and the
 computer plays and doubles knowing it.
 
 Options: `--seed N` (the same dice again), `--demo` (the computer plays
-itself), `--plain` (no ornament), `--jacoby`. For a session log:
+itself), `--plain` (no ornament), `--jacoby`, `--board NAME`. For a session log:
 `RUST_LOG=debug nard 2>game.log`.
 
 Build: `cargo build --release` (Rust 1.88 or newer and a C++17 compiler,

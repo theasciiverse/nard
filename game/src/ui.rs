@@ -10,30 +10,8 @@ use ratatui::widgets::{Block, BorderType, Widget};
 
 use crate::app::{App, Phase, Player, Spot};
 use crate::rules::{BAR, MEN, OFF, Side};
+use crate::theme::t;
 
-// Hadidi's "Obsidian" theme.
-pub const SURFACE: Color = Color::Rgb(0x18, 0x18, 0x1b);
-const BORDER: Color = Color::Rgb(0x3f, 0x3f, 0x46);
-const PRIMARY: Color = Color::Rgb(0x06, 0xb6, 0xd4);
-const ACCENT: Color = Color::Rgb(0xa8, 0x55, 0xf7);
-const TEXT: Color = Color::Rgb(0xf4, 0xf4, 0xf5);
-const MUTED: Color = Color::Rgb(0x71, 0x71, 0x7a);
-const WHITE_MAN: Color = Color::Rgb(0xff, 0xff, 0xff);
-const BLACK_MAN: Color = Color::Rgb(0xe1, 0x1d, 0x48);
-const LEGAL: Color = Color::Rgb(0x22, 0xc5, 0x5e);
-const SELECTED: Color = Color::Rgb(0xea, 0xb3, 0x08);
-const CURSOR: Color = Color::Rgb(0x38, 0xbd, 0xf8);
-const WARNING: Color = Color::Rgb(0xef, 0x44, 0x44);
-
-// The board as a piece of furniture: walnut, brass, painted points.
-const WALNUT: Color = Color::Rgb(0x1f, 0x19, 0x14);
-const RIM: Color = Color::Rgb(0x2a, 0x20, 0x17);
-const WOOD: Color = Color::Rgb(0x2c, 0x22, 0x19);
-const BRASS: Color = Color::Rgb(0xb8, 0x93, 0x5a);
-const BRASS_DIM: Color = Color::Rgb(0x6e, 0x58, 0x36);
-/// The two paints of the points: border, then tip.
-const IVORY: (Color, Color) = (Color::Rgb(0x7d, 0x73, 0x5e), Color::Rgb(0xd8, 0xc9, 0xa3));
-const CRIMSON: (Color, Color) = (Color::Rgb(0x73, 0x2b, 0x37), Color::Rgb(0xc8, 0x45, 0x5a));
 /// The tallest a point is drawn, in men; taller looks empty.
 const MOST_ROWS: u16 = 10;
 
@@ -47,7 +25,7 @@ pub const MIN_HEIGHT: u16 = 26;
 pub const SOURCE_KEYS: &[char] = &['a', 's', 'f', 'g', 'z', 'x', 'c', 'v', 'b', 'e', 'r', 't', 'w', 'i', 'p'];
 
 fn fg(c: Color) -> Style {
-    Style::new().fg(c).bg(SURFACE)
+    Style::new().fg(c).bg(t().surface)
 }
 
 fn bold(c: Color) -> Style {
@@ -63,8 +41,8 @@ fn man_glyph(side: Side) -> &'static str {
 
 fn man_colour(side: Side) -> Color {
     match side {
-        Side::White => WHITE_MAN,
-        Side::Black => BLACK_MAN,
+        Side::White => t().white_man,
+        Side::Black => t().black_man,
     }
 }
 
@@ -96,8 +74,8 @@ fn man(buf: &mut Buffer, r: Rect, y: u16, side: Side, w: u16, colour: Color, cou
     for i in 0..middle {
         let cx = x + 1 + i;
         match label.chars().nth(i.wrapping_sub(start) as usize).filter(|_| i >= start) {
-            Some(c) => put(buf, cx, y, &c.to_string(), Style::new().fg(SURFACE).bg(colour).add_modifier(Modifier::BOLD), r.right()),
-            None => put(buf, cx, y, "█", fg(colour), r.right()),
+            Some(c) => put(buf, cx, y, &c.to_string(), Style::new().fg(t().surface).bg(colour).add_modifier(Modifier::BOLD), r.right()),
+            None => put(buf, cx, y, "▇", fg(colour), r.right()),
         }
     }
     put(buf, x + 1 + middle, y, "◗", bold(colour), r.right());
@@ -198,7 +176,7 @@ fn centred(buf: &mut Buffer, r: Rect, y: u16, text: &str, style: Style) {
 }
 
 fn boxed(buf: &mut Buffer, r: Rect, kind: BorderType, colour: Color) -> Rect {
-    let block = Block::bordered().border_type(kind).border_style(fg(colour)).style(fg(TEXT));
+    let block = Block::bordered().border_type(kind).border_style(fg(colour)).style(fg(t().text));
     let inner = block.inner(r);
     block.render(r, buf);
     inner
@@ -217,13 +195,13 @@ struct Light {
 impl Light {
     fn border(self, idle: Color) -> Color {
         if self.cursor {
-            CURSOR
+            t().cursor
         } else if self.picked {
-            SELECTED
+            t().selected
         } else if self.target {
-            if self.hit { WARNING } else { LEGAL }
+            if self.hit { t().warning } else { t().legal }
         } else if self.source {
-            PRIMARY
+            t().primary
         } else {
             idle
         }
@@ -231,15 +209,15 @@ impl Light {
 
     fn label(self) -> Style {
         let c = if self.cursor {
-            CURSOR
+            t().cursor
         } else if self.picked {
-            SELECTED
+            t().selected
         } else if self.target {
-            if self.hit { WARNING } else { LEGAL }
+            if self.hit { t().warning } else { t().legal }
         } else if self.source {
-            PRIMARY
+            t().primary
         } else {
-            return fg(MUTED);
+            return fg(t().muted);
         };
         bold(c)
     }
@@ -289,7 +267,7 @@ impl Lights {
 /// Draws the whole game screen and says where things went.
 /// `ornate`: the braille rim and ground, which some fonts draw badly.
 pub fn draw(app: &App, cursor: Cursor, ornate: bool, area: Rect, buf: &mut Buffer) -> Layout {
-    buf.set_style(area, fg(TEXT));
+    buf.set_style(area, fg(t().text));
     let mut layout = Layout::default();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         too_small(area, buf);
@@ -323,9 +301,9 @@ pub fn draw(app: &App, cursor: Cursor, ornate: bool, area: Rect, buf: &mut Buffe
 
 fn too_small(area: Rect, buf: &mut Buffer) {
     let y = area.y + area.height / 2;
-    centred(buf, area, y.saturating_sub(1), "Nard needs a larger terminal", bold(TEXT));
+    centred(buf, area, y.saturating_sub(1), "Nard needs a larger terminal", bold(t().text));
     let need = format!("at least {MIN_WIDTH}×{MIN_HEIGHT}, now {}×{}", area.width, area.height);
-    centred(buf, area, y + 1, &need, fg(MUTED));
+    centred(buf, area, y + 1, &need, fg(t().muted));
 }
 
 /// Changes one background colour to another within `r`.
@@ -343,15 +321,15 @@ fn recolour(buf: &mut Buffer, r: Rect, from: Color, to: Color) {
 #[allow(clippy::too_many_arguments)]
 fn draw_board(app: &App, lights: &Lights, step: Step, rows: u16, rim: bool, r: Rect, buf: &mut Buffer, layout: &mut Layout) {
     // The outer wall: a double brass line, then the inlaid rim.
-    let wall = boxed(buf, r, BorderType::Double, BRASS);
+    let wall = boxed(buf, r, BorderType::Double, t().wall);
     let r = if rim {
         let field = Rect::new(r.x + RIM_W, r.y + RIM_H, r.width - 2 * RIM_W, r.height - 2 * RIM_H);
-        crate::ornament::band(buf, wall, field, BRASS_DIM, RIM);
+        crate::ornament::band(buf, wall, field, t().wall_dim, t().rim);
         field
     } else {
         wall.outer(ratatui::layout::Margin::new(1, 1))
     };
-    let inner = if rim { boxed(buf, r, BorderType::Plain, BRASS_DIM) } else { wall };
+    let inner = if rim { boxed(buf, r, BorderType::Plain, t().wall_dim) } else { wall };
     let inner_field = inner;
     let pos = app.shown();
     let point_h = rows + 4;
@@ -367,7 +345,7 @@ fn draw_board(app: &App, lights: &Lights, step: Step, rows: u16, rim: bool, r: R
             let rect = Rect::new(x, inner.y + row as u16 * point_h, step.point, point_h);
             // The points alternate in colour along each side, and face a
             // point of the other colour.
-            let paint = if (col + row as u16).is_multiple_of(2) { IVORY } else { CRIMSON };
+            let paint = if (col + row as u16).is_multiple_of(2) { t().paint_a } else { t().paint_b };
             draw_point(app, &pos, spot, row == 0, rows, lights.at(spot), paint, rect, buf);
             layout.spots.push((rect, spot));
         }
@@ -378,8 +356,8 @@ fn draw_board(app: &App, lights: &Lights, step: Step, rows: u16, rim: bool, r: R
     let tray = Rect::new(tray_x, inner.y, step.tray, 2 * point_h);
     draw_tray(app, &pos, lights.at(Spot::Off), rows, tray, buf);
     layout.spots.push((tray, Spot::Off));
-    recolour(buf, inner_field, SURFACE, WALNUT);
-    recolour(buf, bar.inner(ratatui::layout::Margin::new(1, 1)), WALNUT, WOOD);
+    recolour(buf, inner_field, t().surface, t().field);
+    recolour(buf, bar.inner(ratatui::layout::Margin::new(1, 1)), t().field, t().bar);
 }
 
 /// Who holds a drawn point, and how many men.
@@ -415,9 +393,9 @@ fn draw_point(app: &App, pos: &crate::rules::Position, spot: Spot, top: bool, ro
     let held = holder(app, pos, spot);
     if let Some((side, n)) = held {
         let colour = if light.picked {
-            SELECTED
+            t().selected
         } else if light.hit {
-            WARNING
+            t().warning
         } else {
             man_colour(side)
         };
@@ -433,7 +411,7 @@ fn draw_point(app: &App, pos: &crate::rules::Position, spot: Spot, top: bool, ro
         if slot < rows {
             let w = man_width(inner.width);
             let ghost = if w == 1 { "◌".to_string() } else { format!("◖{}◗", "░".repeat(w as usize - 2)) };
-            centred(buf, inner, slot_y(slot), &ghost, bold(LEGAL));
+            centred(buf, inner, slot_y(slot), &ghost, bold(t().legal));
         }
     }
 }
@@ -453,33 +431,33 @@ fn cube_text(value: u32) -> String {
 }
 
 fn cube_style() -> Style {
-    Style::new().fg(SURFACE).bg(TEXT).add_modifier(Modifier::BOLD)
+    Style::new().fg(t().surface).bg(t().text).add_modifier(Modifier::BOLD)
 }
 
 fn draw_bar(app: &App, pos: &crate::rules::Position, light: Light, rows: u16, man_w: u16, r: Rect, buf: &mut Buffer) {
-    let inner = boxed(buf, r, BorderType::Plain, light.border(BRASS_DIM));
+    let inner = boxed(buf, r, BorderType::Plain, light.border(t().wall_dim));
     let half = rows + 2;
     let wide = inner.width >= 7;
     let (bottom, top) = (app.view, app.view.other());
     // The bottom side's men on the bar wait in the top half, where they enter.
-    let colour = |side: Side| if light.picked && side == app.pos.to_move { SELECTED } else { man_colour(side) };
+    let colour = |side: Side| if light.picked && side == app.pos.to_move { t().selected } else { man_colour(side) };
     let w = man_w.min(man_width(inner.width));
     let label = |side: Side| if wide { format!("{}-BAR", &side.name()[..1]) } else { man_glyph(side).to_string() };
-    centred(buf, inner, inner.y, &label(bottom), fg(MUTED));
+    centred(buf, inner, inner.y, &label(bottom), fg(t().muted));
     stack(buf, inner, inner.y + 1..inner.y + half, bottom, pos.side(bottom)[BAR], w, colour(bottom));
     let mid = inner.y + half;
     let name = if light.cursor { "[BAR]" } else { "BAR" };
-    centred(buf, inner, mid, name, light.label().patch(if light.cursor || light.source { Style::new() } else { fg(BORDER) }));
+    centred(buf, inner, mid, name, light.label().patch(if light.cursor || light.source { Style::new() } else { fg(t().border) }));
     if app.cube.owner.is_none() {
         centred(buf, inner, mid + 1, &cube_text(app.cube.value), cube_style());
     }
     let bottom_y = mid + 2;
-    centred(buf, inner, bottom_y + half - 1, &label(top), fg(MUTED));
+    centred(buf, inner, bottom_y + half - 1, &label(top), fg(t().muted));
     stack(buf, inner, (bottom_y..bottom_y + half - 1).rev(), top, pos.side(top)[BAR], w, colour(top));
 }
 
 fn draw_tray(app: &App, pos: &crate::rules::Position, light: Light, _rows: u16, r: Rect, buf: &mut Buffer) {
-    let inner = boxed(buf, r, BorderType::Plain, light.border(BRASS_DIM));
+    let inner = boxed(buf, r, BorderType::Plain, light.border(t().wall_dim));
     let half = inner.height.saturating_sub(2) / 2;
     let wide = inner.width >= 9;
     let (bottom, top) = (app.view, app.view.other());
@@ -488,20 +466,20 @@ fn draw_tray(app: &App, pos: &crate::rules::Position, light: Light, _rows: u16, 
     };
     // The top side's men off in the top half, as on a real board.
     if wide {
-        centred(buf, inner, inner.y, &format!("{}-OFF", &top.name()[..1]), fg(MUTED));
+        centred(buf, inner, inner.y, &format!("{}-OFF", &top.name()[..1]), fg(t().muted));
     }
     centred(buf, inner, inner.y + wide as u16, &count(top), bold(man_colour(top)));
     let mid = inner.y + half;
     let name = if light.cursor { "[OFF]" } else if light.target { "►OFF◄" } else { "OFF" };
-    let style = if light.cursor || light.target { light.label() } else { bold(BORDER) };
+    let style = if light.cursor || light.target { light.label() } else { bold(t().border) };
     centred(buf, inner, mid, name, style);
     if light.target && wide {
-        centred(buf, inner, mid - 2, "► BEAR ◄", bold(LEGAL));
+        centred(buf, inner, mid - 2, "► BEAR ◄", bold(t().legal));
     }
     let end = inner.bottom() - 1;
     centred(buf, inner, end - wide as u16, &count(bottom), bold(man_colour(bottom)));
     if wide {
-        centred(buf, inner, end, &format!("{}-OFF", &bottom.name()[..1]), fg(MUTED));
+        centred(buf, inner, end, &format!("{}-OFF", &bottom.name()[..1]), fg(t().muted));
     }
     // An owned cube sits on its owner's side.
     if let Some(owner) = app.cube.owner {
@@ -523,29 +501,29 @@ fn phase_tag(app: &App) -> &'static str {
 const DIE_FACES: [&str; 7] = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 
 fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Layout) {
-    let outer = boxed(buf, r, BorderType::Rounded, BRASS_DIM);
+    let outer = boxed(buf, r, BorderType::Rounded, t().wall_dim);
     let padx = if step.panel >= 30 { 2 } else { 1 };
     let inner = Rect::new(outer.x + padx, outer.y + 1, outer.width - 2 * padx, outer.height.saturating_sub(2));
     let rx = inner.right();
     let mut y = inner.y;
-    put(buf, inner.x, y, &format!("ROUND {}", app.turn.max(1)), bold(PRIMARY), rx);
+    put(buf, inner.x, y, &format!("ROUND {}", app.turn.max(1)), bold(t().primary), rx);
     let tag = format!("[{}]", phase_tag(app));
-    put(buf, rx.saturating_sub(tag.len() as u16), y, &tag, bold(MUTED), rx);
+    put(buf, rx.saturating_sub(tag.len() as u16), y, &tag, bold(t().muted), rx);
     y += 2;
 
     let to_move = app.pos.to_move;
     let thinking = matches!(app.player(to_move), Player::Computer(_))
         && matches!(app.phase, Phase::ToRoll { .. } | Phase::Throwing { .. } | Phase::Showing { .. });
     if thinking && inner.height > 22 {
-        let badge = boxed(buf, Rect::new(inner.x, y, inner.width, 3), BorderType::Plain, ACCENT);
+        let badge = boxed(buf, Rect::new(inner.x, y, inner.width, 3), BorderType::Plain, t().accent);
         let what = if matches!(app.phase, Phase::Showing { .. }) { "moving" } else { "rolling" };
-        centred(buf, badge, badge.y, &format!("{} {what}…", app.name(to_move)), bold(ACCENT));
+        centred(buf, badge, badge.y, &format!("{} {what}…", app.name(to_move)), bold(t().accent));
         y += 4;
     }
 
     for side in [app.view.other(), app.view] {
         let on_turn = side == to_move && !matches!(app.phase, Phase::Opening { .. } | Phase::Over { .. });
-        let card = boxed(buf, Rect::new(inner.x, y, inner.width, 4), BorderType::Plain, if on_turn { CURSOR } else { BORDER });
+        let card = boxed(buf, Rect::new(inner.x, y, inner.width, 4), BorderType::Plain, if on_turn { t().cursor } else { t().border });
         let card = Rect::new(card.x + 1, card.y, card.width.saturating_sub(2), card.height);
         // The full name ("Black (normal)") when it fits beside the turn
         // marker, else the short one.
@@ -554,7 +532,7 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
         let name = if name.chars().count() + 2 <= room { name.as_str() } else { short(&name) };
         put(buf, card.x, card.y, &format!("{} {}", man_glyph(side), name), bold(man_colour(side)), card.right());
         if on_turn {
-            put(buf, card.right() - 6, card.y, "◀ TURN", bold(PRIMARY), card.right());
+            put(buf, card.right() - 6, card.y, "◀ TURN", bold(t().primary), card.right());
         }
         let pos = app.shown();
         let (pips, off) = if card.width >= 22 {
@@ -562,8 +540,8 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
         } else {
             (format!("Pips {}", pos.pips(side)), format!("Off {}", pos.off(side)))
         };
-        put(buf, card.x, card.y + 1, &pips, fg(MUTED), card.right());
-        put(buf, card.right().saturating_sub(off.len() as u16), card.y + 1, &off, fg(MUTED), card.right());
+        put(buf, card.x, card.y + 1, &pips, fg(t().muted), card.right());
+        put(buf, card.right().saturating_sub(off.len() as u16), card.y + 1, &off, fg(t().muted), card.right());
         y += 5;
     }
 
@@ -584,14 +562,14 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
     let die_w = if fits(7) { 7 } else if fits(5) { 5 } else { 3 };
     let dice_box = Rect::new(inner.x, y, inner.width, if boxed_dice { 7 } else { 5 });
     let lit = !left.is_empty() && !matches!(app.phase, Phase::Opening { .. });
-    let d = boxed(buf, dice_box, BorderType::Plain, if lit { PRIMARY } else { BORDER });
+    let d = boxed(buf, dice_box, BorderType::Plain, if lit { t().primary } else { t().border });
     let d = Rect::new(d.x + 1, d.y, d.width.saturating_sub(2), d.height);
     layout.dice = dice_box;
     // "DICE & MOVES", or just "DICE" where "DOUBLES!" would run into it.
     let title = if shown.len() == 4 && 12 + 1 + 8 > d.width { "DICE" } else { "DICE & MOVES" };
-    put(buf, d.x, d.y, title, bold(MUTED), d.right());
+    put(buf, d.x, d.y, title, bold(t().muted), d.right());
     if shown.len() == 4 {
-        put(buf, d.right().saturating_sub(8), d.y, "DOUBLES!", bold(WARNING), d.right());
+        put(buf, d.right().saturating_sub(8), d.y, "DOUBLES!", bold(t().warning), d.right());
     }
     let mut unused = left.clone();
     let faces: Vec<(String, bool)> = shown
@@ -610,25 +588,25 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
         let boxes_w = k * (die_w + gap) - gap;
         let mut x = d.x + d.width.saturating_sub(boxes_w) / 2;
         for (text, avail) in &faces {
-            let b = boxed(buf, Rect::new(x, d.y + 1, die_w, 3), BorderType::Plain, if *avail { PRIMARY } else { BORDER });
-            centred(buf, b, b.y, text, if *avail { bold(TEXT) } else { fg(MUTED) });
+            let b = boxed(buf, Rect::new(x, d.y + 1, die_w, 3), BorderType::Plain, if *avail { t().primary } else { t().border });
+            centred(buf, b, b.y, text, if *avail { bold(t().text) } else { fg(t().muted) });
             x += die_w + gap;
         }
     } else if !faces.is_empty() {
         let mut x = d.x;
         for (text, avail) in &faces {
-            put(buf, x, d.y + 1, text, if *avail { bold(TEXT) } else { fg(MUTED) }, d.right());
+            put(buf, x, d.y + 1, text, if *avail { bold(t().text) } else { fg(t().muted) }, d.right());
             x += text.chars().count() as u16 + 2;
         }
     }
     let note = match app.phase {
-        Phase::Opening { dice, .. } => (format!("{} {} · {} {}", man_glyph(Side::White), dice[0], man_glyph(Side::Black), dice[1]), MUTED),
-        Phase::ToRoll { .. } if app.human_to_act() => ("► Space to throw".into(), PRIMARY),
-        Phase::ToRoll { .. } | Phase::Offered { .. } => ("waiting".into(), MUTED),
-        Phase::Throwing { .. } => ("throwing…".into(), MUTED),
-        Phase::Over { .. } => ("game over".into(), MUTED),
-        _ if left.is_empty() => ("✓ all dice used".into(), MUTED),
-        _ => (format!("{} move{} left", left.len(), if left.len() == 1 { "" } else { "s" }), LEGAL),
+        Phase::Opening { dice, .. } => (format!("{} {} · {} {}", man_glyph(Side::White), dice[0], man_glyph(Side::Black), dice[1]), t().muted),
+        Phase::ToRoll { .. } if app.human_to_act() => ("► Space to throw".into(), t().primary),
+        Phase::ToRoll { .. } | Phase::Offered { .. } => ("waiting".into(), t().muted),
+        Phase::Throwing { .. } => ("throwing…".into(), t().muted),
+        Phase::Over { .. } => ("game over".into(), t().muted),
+        _ if left.is_empty() => ("✓ all dice used".into(), t().muted),
+        _ => (format!("{} move{} left", left.len(), if left.len() == 1 { "" } else { "s" }), t().legal),
     };
     // Shorter words where the panel is narrow (100 columns).
     let text = match note.0.as_str() {
@@ -654,11 +632,11 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
         None if cube.chars().count() > room && app.cube.jacoby => "Jacoby".to_string(),
         _ => cube,
     };
-    put(buf, inner.x, y, "CUBE", bold(MUTED), rx);
+    put(buf, inner.x, y, "CUBE", bold(t().muted), rx);
     put(buf, inner.x + 7, y, &cube_text(app.cube.value), cube_style(), rx);
-    put(buf, cube_x, y, &cube, fg(TEXT), rx);
+    put(buf, cube_x, y, &cube, fg(t().text), rx);
     y += 1;
-    put(buf, inner.x, y, "SCORE", bold(MUTED), rx);
+    put(buf, inner.x, y, "SCORE", bold(t().muted), rx);
     let mut x = inner.x + 7;
     for side in [app.view, app.view.other()] {
         let t = format!("{} {}", man_glyph(side), app.score[side.index()]);
@@ -669,7 +647,7 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
 
     // Recent plays, newest first.
     if y < inner.bottom() {
-        put(buf, inner.x, y, "RECENT MOVES:", bold(MUTED), rx);
+        put(buf, inner.x, y, "RECENT MOVES:", bold(t().muted), rx);
         y += 1;
     }
     for (i, turn) in app.history.iter().rev().enumerate() {
@@ -677,8 +655,8 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
             break;
         }
         let line = format!("{} {}{} {}", man_glyph(turn.side), turn.dice.0, turn.dice.1, turn.play);
-        let style = if i == 0 { fg(TEXT) } else { fg(MUTED) };
-        put(buf, inner.x, y, &line, style.patch(Style::new().fg(if i == 0 { man_colour(turn.side) } else { MUTED })), rx);
+        let style = if i == 0 { fg(t().text) } else { fg(t().muted) };
+        put(buf, inner.x, y, &line, style.patch(Style::new().fg(if i == 0 { man_colour(turn.side) } else { t().muted })), rx);
         y += 1;
     }
 }
@@ -690,7 +668,7 @@ fn short(name: &str) -> &str {
 
 fn chip(buf: &mut Buffer, x: &mut u16, y: u16, key: &str, text: &str, colour: Color, right: u16) {
     let k = format!("[{key}]");
-    put(buf, *x, y, &k, bold(PRIMARY), right);
+    put(buf, *x, y, &k, bold(t().primary), right);
     *x += k.chars().count() as u16 + 1;
     put(buf, *x, y, text, fg(colour), right);
     *x += text.chars().count() as u16 + 3;
@@ -698,7 +676,7 @@ fn chip(buf: &mut Buffer, x: &mut u16, y: u16, key: &str, text: &str, colour: Co
 
 fn draw_action(app: &App, r: Rect, buf: &mut Buffer) {
     let human = app.human_to_act();
-    let border = if human { PRIMARY } else { BRASS_DIM };
+    let border = if human { t().primary } else { t().wall_dim };
     let outer = boxed(buf, r, BorderType::Rounded, border);
     let inner = Rect::new(outer.x + 1, outer.y, outer.width.saturating_sub(2), outer.height);
     let rx = inner.right();
@@ -717,62 +695,64 @@ fn draw_action(app: &App, r: Rect, buf: &mut Buffer) {
         _ if app.demo => format!("DEMO  {} to play", app.name(side)),
         _ => format!("{}'S TURN", short(&app.name(side)).to_uppercase()),
     };
-    put(buf, inner.x, inner.y, &title, bold(PRIMARY), rx);
+    put(buf, inner.x, inner.y, &title, bold(t().primary), rx);
     if !app.message.is_empty() {
         let w = app.message.chars().count() as u16;
         let x = rx.saturating_sub(w).max(inner.x + title.chars().count() as u16 + 3);
-        put(buf, x, inner.y, &app.message, fg(SELECTED), rx);
+        put(buf, x, inner.y, &app.message, fg(t().selected), rx);
     }
 
     let y = inner.y + 1;
     let mut x = inner.x;
     match (&app.phase, human) {
         (Phase::ToRoll { .. }, true) => {
-            chip(buf, &mut x, y, "Space", "throw the dice", TEXT, rx);
+            chip(buf, &mut x, y, "Space", "throw the dice", t().text, rx);
             if app.may_double() {
-                chip(buf, &mut x, y, "D", &format!("double to {}", app.cube.value * 2), TEXT, rx);
+                chip(buf, &mut x, y, "D", &format!("double to {}", app.cube.value * 2), t().text, rx);
             }
         }
         (Phase::Offered { .. }, true) => {
-            chip(buf, &mut x, y, "Y", &format!("take, play on for {}", app.cube.value * 2), TEXT, rx);
-            chip(buf, &mut x, y, "N", &format!("pass, lose {}", app.cube.value), TEXT, rx);
+            chip(buf, &mut x, y, "Y", &format!("take, play on for {}", app.cube.value * 2), t().text, rx);
+            chip(buf, &mut x, y, "N", &format!("pass, lose {}", app.cube.value), t().text, rx);
         }
         (Phase::Choosing, true) => match app.picked {
             None => {
                 for (i, p) in app.sources().into_iter().enumerate() {
                     let key = SOURCE_KEYS.get(i).map_or(String::new(), |c| c.to_ascii_uppercase().to_string());
                     let n = app.shown().mover()[p];
-                    chip(buf, &mut x, y, &key, &format!("{} ({n})", point_name(p)), TEXT, rx);
+                    chip(buf, &mut x, y, &key, &format!("{} ({n})", point_name(p)), t().text, rx);
                 }
             }
             Some(from) => {
                 for (i, (to, chain)) in app.targets(from).into_iter().enumerate().take(9) {
                     let hit = chain.iter().any(|h| h.hit);
                     let text = format!("→ {}{}", point_name(to), if hit { " hit!" } else { "" });
-                    chip(buf, &mut x, y, &(i + 1).to_string(), &text, if hit { WARNING } else { TEXT }, rx);
+                    chip(buf, &mut x, y, &(i + 1).to_string(), &text, if hit { t().warning } else { t().text }, rx);
                 }
             }
         },
         (Phase::Done, true) => {
-            chip(buf, &mut x, y, "Enter", "finish the turn", TEXT, rx);
-            chip(buf, &mut x, y, "Esc", "take back", TEXT, rx);
+            chip(buf, &mut x, y, "Enter", "finish the turn", t().text, rx);
+            chip(buf, &mut x, y, "Esc", "take back", t().text, rx);
         }
         (Phase::Over { .. }, _) if !app.demo => {
-            chip(buf, &mut x, y, "Enter", "next game", TEXT, rx);
-            chip(buf, &mut x, y, "M", "menu", TEXT, rx);
+            chip(buf, &mut x, y, "Enter", "next game", t().text, rx);
+            chip(buf, &mut x, y, "M", "menu", t().text, rx);
         }
         _ => {
             let last = app.history.last().map(|t| format!("{} played {}", short(&app.name(t.side)), t.play));
-            put(buf, x, y, &last.unwrap_or_default(), fg(MUTED), rx);
+            put(buf, x, y, &last.unwrap_or_default(), fg(t().muted), rx);
         }
     }
 
     let keys = if app.demo {
-        "Demo: the computer plays itself · O ornament · F1 help · M menu · Q quit"
+        "Demo: the computer plays itself · O ornament · T board · F1 help · M menu · Q quit"
+    } else if inner.width >= 106 {
+        "←→↑↓ move · Enter pick/place · Esc take back · D double · O ornament · T board · F1 help · M menu · Q quit"
     } else {
-        "←→↑↓ move · Enter pick/place · Esc take back · D double · O ornament · F1 help · M menu · Q quit"
+        "←→↑↓ · Enter pick/place · Esc back · D double · O ornament · T board · F1 help · M menu · Q quit"
     };
-    put(buf, inner.x, inner.y + 2, keys, fg(MUTED), rx);
+    put(buf, inner.x, inner.y + 2, keys, fg(t().muted), rx);
 }
 
 fn point_name(p: usize) -> String {
@@ -839,6 +819,9 @@ pub mod tests {
     #[test]
     #[ignore]
     fn frames() {
+        if let Some(i) = std::env::var("THEME").ok().and_then(|n| crate::theme::find(&n)) {
+            crate::theme::set(i);
+        }
         let mut app = app();
         let mut now = Instant::now();
         while !matches!(app.phase, Phase::Choosing) {
@@ -873,12 +856,26 @@ pub mod tests {
         assert_eq!((man_width(7), man_width(5), man_width(3)), (5, 3, 1));
         let r = Rect::new(0, 0, 7, 4);
         let mut buf = Buffer::empty(r);
-        man(&mut buf, r, 0, Side::White, 5, WHITE_MAN, None);
-        man(&mut buf, r, 1, Side::Black, 5, BLACK_MAN, Some(12));
-        man(&mut buf, r, 2, Side::Black, 3, BLACK_MAN, Some(15));
-        man(&mut buf, r, 3, Side::White, 1, WHITE_MAN, None);
+        man(&mut buf, r, 0, Side::White, 5, t().white_man, None);
+        man(&mut buf, r, 1, Side::Black, 5, t().black_man, Some(12));
+        man(&mut buf, r, 2, Side::Black, 3, t().black_man, Some(15));
+        man(&mut buf, r, 3, Side::White, 1, t().white_man, None);
         let rows: Vec<String> = text(&buf).lines().map(str::to_string).collect();
-        assert_eq!(rows, [" ◖███◗ ", " ◖12█◗ ", " ◖15◗  ", "   ●   "]);
+        assert_eq!(rows, [" ◖▇▇▇◗ ", " ◖12▇◗ ", " ◖15◗  ", "   ●   "]);
+    }
+
+    #[test]
+    fn every_board_draws_at_every_size() {
+        let app = app();
+        for (i, theme) in crate::theme::THEMES.iter().enumerate() {
+            crate::theme::set(i);
+            for (w, h) in [(100, 26), (125, 38), (160, 45), (200, 55)] {
+                let (buf, layout) = render(&app, w, h);
+                assert_eq!(layout.spots.len(), 26, "{} {w}x{h}", theme.name);
+                assert!(text(&buf).contains("DICE"), "{} {w}x{h}", theme.name);
+            }
+        }
+        crate::theme::set(0);
     }
 
     #[test]

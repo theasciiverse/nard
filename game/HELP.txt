@@ -56,6 +56,7 @@ KEYS
   D                     double, before throwing
   Y or N                take or pass a double
   O                     the braille ornament on or off
+  T                     the next board: Tavla, Club, Ebony, Phosphor
   M                     back to the menu (the game is kept to continue)
   F1 or ?               these rules
   Q                     quit
@@ -81,6 +82,7 @@ OPTIONS
   --demo       the computer plays itself, game after game
   --plain      start without the braille ornament
   --jacoby     play under the Jacoby rule
+  --board B    start on board B (Tavla, Club, Ebony or Phosphor)
 
   RUST_LOG=debug nard 2>game.log keeps a log of the session.
 

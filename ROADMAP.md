@@ -18,7 +18,7 @@ complete; what is listed below is still to come. 1.0.0 is when it is all in.
 
 ## 0.9.0: looks
 
-- [ ] Themes: other boards beside the tavla
+- [x] Themes: other boards beside the tavla (Club, Ebony, Phosphor)
 
 ## 1.0.0
 

@@ -7,12 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
-use crate::ui::SURFACE;
-
-/// Brass for the stars, mother-of-pearl turquoise for their hearts: both
-/// kept dim so the ornament stays behind the game.
-const BRASS: Color = Color::Rgb(0x6e, 0x5a, 0x35);
-const PEARL: Color = Color::Rgb(0x38, 0x62, 0x5d);
+use crate::theme::t;
 
 /// The bit of each dot in a braille cell, by (column, row).
 const DOTS: [[u16; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
@@ -103,9 +98,11 @@ pub fn ground(buf: &mut Buffer, area: Rect, clear: Rect) {
             if bits == 0 {
                 continue;
             }
-            let colour = if pearl > brass { PEARL } else { BRASS };
+            // The stars and their hearts in the theme's two ground colours, both
+            // dim so the ornament stays behind the game.
+            let colour = if pearl > brass { t().ground.1 } else { t().ground.0 };
             let symbol = char::from_u32(0x2800 + bits as u32).unwrap();
-            buf[(cx, cy)].set_char(symbol).set_style(Style::new().fg(colour).bg(SURFACE));
+            buf[(cx, cy)].set_char(symbol).set_style(Style::new().fg(colour).bg(t().surface));
         }
     }
 }

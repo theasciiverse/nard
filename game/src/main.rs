@@ -7,6 +7,7 @@ mod ornament;
 mod rules;
 mod save;
 mod term;
+mod theme;
 mod ui;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -22,7 +23,7 @@ use ratatui::widgets::{Block, BorderType, Widget};
 use ai::{Computer, Strength};
 use app::{App, Phase, Player, Spot};
 use rules::Side;
-use ui::{Cursor, Layout, SURFACE};
+use ui::{Cursor, Layout};
 
 const HELP: &str = include_str!("../HELP.txt");
 
@@ -33,6 +34,7 @@ nard: backgammon in the terminal, against bgsage or a friend
   --demo     the computer plays itself, game after game
   --plain    no braille ornament (O switches it during play)
   --jacoby   play under the Jacoby rule (also on the start screen)
+  --board B  the board: Tavla, Club, Ebony or Phosphor (T changes it)
   --help     this
 
 RUST_LOG=debug nard 2>game.log  keeps a log of the session.";
@@ -51,6 +53,7 @@ enum Row {
     Opponent,
     Colour,
     Jacoby,
+    Board,
 }
 
 enum Mode {
@@ -109,7 +112,7 @@ impl Screen {
         if self.saved.is_some() {
             rows.push(Row::Continue);
         }
-        rows.extend([Row::Opponent, Row::Colour, Row::Jacoby]);
+        rows.extend([Row::Opponent, Row::Colour, Row::Jacoby, Row::Board]);
         rows
     }
 
@@ -129,6 +132,9 @@ impl Screen {
         }
         self.jacoby = save::field(&text, "jacoby") == Some("true");
         self.ornate = save::field(&text, "ornament") != Some("false");
+        if let Some(i) = save::field(&text, "board").and_then(theme::find) {
+            theme::set(i);
+        }
     }
 
     fn save_settings(&self) {
@@ -136,11 +142,12 @@ impl Screen {
             return;
         }
         let text = format!(
-            "opponent {}\ncolour {}\njacoby {}\nornament {}\n",
+            "opponent {}\ncolour {}\njacoby {}\nornament {}\nboard {}\n",
             OPPONENTS[self.opponent].0,
             self.colour.name().to_lowercase(),
             self.jacoby,
-            self.ornate
+            self.ornate,
+            theme::t().name
         );
         if let Err(e) = save::write("settings", &text) {
             log::warn!("settings not saved: {e}");
@@ -235,12 +242,14 @@ impl Screen {
                     }
                     Row::Colour => self.colour = self.colour.other(),
                     Row::Jacoby => self.jacoby = !self.jacoby,
+                    Row::Board => theme::step(back),
                 }
                 log::info!("start screen: opponent {}, colour {:?}, Jacoby {}", OPPONENTS[self.opponent].0, self.colour, self.jacoby);
             }
             KeyCode::Enter | KeyCode::Char(' ') if self.row() == Row::Continue => self.continue_game(now),
             KeyCode::Enter | KeyCode::Char(' ') => self.start_game(now),
             KeyCode::Char('c') => self.continue_game(now),
+            KeyCode::Char('t') => theme::step(false),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             _ => {}
         }
@@ -255,8 +264,9 @@ impl Screen {
         };
         match key {
             KeyCode::Char('q') => self.quit = true,
-            KeyCode::Char('m') => return self.back_to_menu(),
+            KeyCode::Char('m') => self.back_to_menu(),
             KeyCode::Char('o') => self.ornate = !self.ornate,
+            KeyCode::Char('t') => theme::step(false),
             KeyCode::Left | KeyCode::Char('h') => self.cursor = self.cursor.moved(-1, 0),
             KeyCode::Right | KeyCode::Char('l') => self.cursor = self.cursor.moved(1, 0),
             KeyCode::Up | KeyCode::Char('k') => self.cursor = self.cursor.moved(0, -1),
@@ -392,17 +402,14 @@ impl term::Program for Screen {
 }
 
 fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
-    use ratatui::style::Color;
-    let primary = Color::Rgb(0x06, 0xb6, 0xd4);
-    let muted = Color::Rgb(0x71, 0x71, 0x7a);
-    let text = Color::Rgb(0xf4, 0xf4, 0xf5);
-    let cursor = Color::Rgb(0x38, 0xbd, 0xf8);
-    let base = Style::new().bg(SURFACE);
+    let th = theme::t();
+    let (primary, muted, text, cursor) = (th.primary, th.muted, th.text, th.cursor);
+    let base = Style::new().bg(theme::t().surface);
     buf.set_style(area, base.fg(text));
     let rows = s.rows();
-    let (w, h) = (74.min(area.width), (15 + 2 * rows.len() as u16 - 4).min(area.height));
+    let (w, h) = (74.min(area.width), (15 + 2 * rows.len() as u16 - 4 + 1).min(area.height));
     let r = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
-    let block = Block::bordered().border_type(BorderType::Rounded).border_style(base.fg(Color::Rgb(0x3f, 0x3f, 0x46)));
+    let block = Block::bordered().border_type(BorderType::Rounded).border_style(base.fg(th.border));
     let inner = block.inner(r);
     block.render(r, buf);
     let line = |buf: &mut ratatui::buffer::Buffer, y: u16, t: &str, st: Style| {
@@ -426,11 +433,13 @@ fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
                 format!("You play   ◀  {c:<20} ▶")
             }
             Row::Jacoby => format!("Jacoby     ◀  {:<20} ▶", if s.jacoby { "on" } else { "off" }),
+            Row::Board => format!("Board      ◀  {:<20} ▶", theme::t().name),
         };
         line(buf, y, &text, style);
         y += 2;
     }
     let enter = if rows[at] == Row::Continue { "[Enter] continue" } else { "[Enter] new game" };
+    line(buf, y - 1, theme::t().about, base.fg(muted));
     line(buf, y + 1, &format!("{enter}   [↑↓←→] choose   [F1] rules   [Q] quit"), base.fg(muted));
     y += 3;
     let credit = match &s.engine_error {
@@ -456,15 +465,15 @@ fn saved_summary(text: &str) -> String {
 }
 
 fn draw_help(top: &mut u16, area: Rect, buf: &mut ratatui::buffer::Buffer) {
-    use ratatui::style::Color;
-    let base = Style::new().bg(SURFACE);
+    let th = theme::t();
+    let base = Style::new().bg(th.surface);
     let (w, h) = (84.min(area.width), area.height.saturating_sub(2).min(40));
     let r = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
     ratatui::widgets::Clear.render(r, buf);
-    buf.set_style(r, base.fg(Color::Rgb(0xf4, 0xf4, 0xf5)));
+    buf.set_style(r, base.fg(th.text));
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(base.fg(Color::Rgb(0x06, 0xb6, 0xd4)))
+        .border_style(base.fg(th.primary))
         .title(" Rules and keys ")
         .title_bottom(" Esc or F1: back · ↑↓ PgUp PgDn: scroll ");
     let inner = block.inner(r);
@@ -474,7 +483,7 @@ fn draw_help(top: &mut u16, area: Rect, buf: &mut ratatui::buffer::Buffer) {
     *top = (*top).min((lines.len() as u16).saturating_sub(room));
     for (i, l) in lines.iter().skip(*top as usize).take(room as usize).enumerate() {
         let heading = !l.starts_with(' ') && !l.is_empty() && l.chars().all(|c| !c.is_lowercase());
-        let st = if heading { base.fg(Color::Rgb(0x06, 0xb6, 0xd4)).add_modifier(Modifier::BOLD) } else { base };
+        let st = if heading { base.fg(th.primary).add_modifier(Modifier::BOLD) } else { base };
         buf.set_stringn(inner.x + 2, inner.y + 1 + i as u16, l, inner.width as usize - 3, st);
     }
 }
@@ -517,6 +526,16 @@ fn main() {
     }
     if args.iter().any(|a| a == "--jacoby") {
         screen.jacoby = true;
+    }
+    if let Some(name) = args.iter().position(|a| a == "--board").and_then(|i| args.get(i + 1)) {
+        match theme::find(name) {
+            Some(i) => theme::set(i),
+            None => {
+                let names: Vec<&str> = theme::THEMES.iter().map(|t| t.name).collect();
+                eprintln!("--board takes one of {}", names.join(", "));
+                std::process::exit(2)
+            }
+        }
     }
     if demo {
         screen.start_game(Instant::now());
