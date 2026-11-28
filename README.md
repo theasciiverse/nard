@@ -22,8 +22,12 @@ gammons and backgammons, the score kept across the session.
   and UTF-8; O switches the braille ornament off for fonts that draw it
   badly.
 
+The Jacoby rule is an option on the start screen (or `--jacoby`): until
+the cube is turned, gammons and backgammons count as single games, and the
+computer plays and doubles knowing it.
+
 Options: `--seed N` (the same dice again), `--demo` (the computer plays
-itself), `--plain` (no ornament). For a session log:
+itself), `--plain` (no ornament), `--jacoby`. For a session log:
 `RUST_LOG=debug nard 2>game.log`.
 
 Build: `cargo build --release` (Rust 1.88 or newer and a C++17 compiler,
