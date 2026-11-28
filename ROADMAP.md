@@ -1,6 +1,6 @@
 # Roadmap
 
-Nard is at 0.8.0 (2026-11-28): money play against bgsage, with the cube, is
+Nard is at 0.9.0 (2026-11-28): money play against bgsage, with the cube, is
 complete; what is listed below is still to come. 1.0.0 is when it is all in.
 
 ## 0.7.0: built
@@ -16,7 +16,7 @@ complete; what is listed below is still to come. 1.0.0 is when it is all in.
 - [x] Saving a game and going on with it later
 - [x] Bigger men on the larger board sizes
 
-## 0.9.0: looks
+## 0.9.0: looks (built)
 
 - [x] Themes: other boards beside the tavla (Club, Ebony, Phosphor)
 

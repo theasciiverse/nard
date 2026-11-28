@@ -129,14 +129,23 @@ Crate `game/`, package and binary `nard`:
   braille thin.
 - Running: `cargo run --release -- --demo` (game options after `--`), or
   `cargo demo`.
+- `save.rs`: the state folder (`NARD_STATE`, `XDG_STATE_HOME/nard`,
+  `LOCALAPPDATA\nard` on Windows, `~/.local/state/nard`): `settings` (the
+  start screen's choices and the board) and `game` (the game in play,
+  written whenever it changes; a turn in play keeps its dice). Tests use a
+  temporary folder.
+- `theme.rs`: every colour, per board: Tavla, Club, Ebony, Phosphor; T
+  changes it, `--board` picks one.
 - `term.rs`, `main.rs`: the loop, start screen, F1 help (`HELP.txt`).
   crossterm can deliver Esc joined to the next key as Alt+key, so Alt+key
   is taken as Esc then the key.
 
-Not yet: themes, bigger men on the larger sizes, the Jacoby rule, matches,
-saving a game.
+0.8.0 (2026-11-28) added the Jacoby rule as an option, saving a game to
+go on with later, and round counters for men on the larger boards (`◖▇▇▇◗`,
+three or five cells); 0.9.0 the three boards beside the tavla. Not yet:
+matches.
 
-Version 0.7.0 (2026-10-28). What comes next, release by release, is in `ROADMAP.md`.
+Version 0.9.0 (2026-11-28). What comes next, release by release, is in `ROADMAP.md`.
 
 ## The plan so far
 
