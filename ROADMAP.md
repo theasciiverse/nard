@@ -1,6 +1,6 @@
 # Roadmap
 
-Nard is at 0.7.0 (2026-10-28): money play against bgsage, with the cube, is
+Nard is at 0.8.0 (2026-11-28): money play against bgsage, with the cube, is
 complete; what is listed below is still to come. 1.0.0 is when it is all in.
 
 ## 0.7.0: built
@@ -10,7 +10,7 @@ complete; what is listed below is still to come. 1.0.0 is when it is all in.
 - [x] The tavla board in four sizes, centred, with the braille ornament
 - [x] Keys and mouse, F1 help, `--demo`, `--seed`
 
-## 0.8.0: money play finished
+## 0.8.0: money play finished (built)
 
 - [x] The Jacoby rule, as an option
 - [x] Saving a game and going on with it later

@@ -19,9 +19,8 @@ gammons and backgammons, the score kept across the session.
 - F1 for the rules of backgammon and the cube, and the keys.
 - The board scales with the terminal and stays centred: 100x26 at the
   least, larger points with round counters for men and the ornament on
-  larger screens. True colour
-  and UTF-8; O switches the braille ornament off for fonts that draw it
-  badly.
+  larger screens. True colour and UTF-8; O switches the braille ornament
+  off for fonts that draw it badly.
 
 A game is saved as it goes: quit in the middle and the start screen offers
 to continue it, with the same dice and the score kept. The game and the

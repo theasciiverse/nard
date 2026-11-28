@@ -1,6 +1,6 @@
 [package]
 name = "nard"
-version = "0.7.1"
+version = "0.8.0"
 description = "Backgammon in the terminal, against bgsage or a friend"
 edition.workspace = true
 license.workspace = true
