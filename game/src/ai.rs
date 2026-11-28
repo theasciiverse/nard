@@ -39,7 +39,7 @@ fn engine_cube(cube: Cube, on_roll: Side) -> bgsage::Cube {
         Some(s) if s == on_roll => bgsage::CubeOwner::Player,
         Some(_) => bgsage::CubeOwner::Opponent,
     };
-    bgsage::Cube { value: cube.value as i32, owner, jacoby: false }
+    bgsage::Cube { value: cube.value as i32, owner, jacoby: cube.jacoby }
 }
 
 impl Computer {

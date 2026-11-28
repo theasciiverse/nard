@@ -602,14 +602,17 @@ fn draw_panel(app: &App, step: Step, r: Rect, buf: &mut Buffer, layout: &mut Lay
 
     // The cube and the score.
     let cube = match app.cube.owner {
+        None if app.cube.jacoby => "centred, Jacoby".to_string(),
         None => "centred".to_string(),
         Some(s) => format!("{}'s", app.name(s)).replace("You's", "yours"),
     };
     let cube_x = inner.x + 8 + cube_text(app.cube.value).len() as u16;
+    let room = rx.saturating_sub(cube_x) as usize;
     let cube = match app.cube.owner {
-        Some(s) if cube.chars().count() > rx.saturating_sub(cube_x) as usize => {
+        Some(s) if cube.chars().count() > room => {
             format!("{}'s", short(&app.name(s))).replace("You's", "yours")
         }
+        None if cube.chars().count() > room && app.cube.jacoby => "Jacoby".to_string(),
         _ => cube,
     };
     put(buf, inner.x, y, "CUBE", bold(MUTED), rx);
@@ -754,7 +757,7 @@ pub mod tests {
 
     fn app() -> App {
         let rng = rand_chacha::ChaCha8Rng::seed_from_u64(1);
-        App::new([Player::Human, Player::Human], rng, None, false, Instant::now())
+        App::new([Player::Human, Player::Human], rng, None, false, false, Instant::now())
     }
 
     fn render(app: &App, w: u16, h: u16) -> (Buffer, Layout) {

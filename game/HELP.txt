@@ -41,6 +41,10 @@ THE CUBE AND THE SCORE
   loser has none off and a man on the bar or in the winner's home board)
   counts triple. The score is kept across games for the session.
 
+  The Jacoby rule, an option on the start screen: while the cube has not
+  been turned, a gammon or backgammon counts only as a single game. It
+  keeps a player from sitting on a big lead without doubling.
+
 KEYS
 
   Arrows or h j k l     move the cursor on the board
@@ -67,6 +71,7 @@ OPTIONS
   --seed N     throw the same dice again
   --demo       the computer plays itself, game after game
   --plain      start without the braille ornament
+  --jacoby     play under the Jacoby rule
 
   RUST_LOG=debug nard 2>game.log keeps a log of the session.
 

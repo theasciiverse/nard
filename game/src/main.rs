@@ -31,6 +31,7 @@ nard: backgammon in the terminal, against bgsage or a friend
   --seed N   throw the same dice again (the seed of a game is in the log)
   --demo     the computer plays itself, game after game
   --plain    no braille ornament (O switches it during play)
+  --jacoby   play under the Jacoby rule (also on the start screen)
   --help     this
 
 RUST_LOG=debug nard 2>game.log  keeps a log of the session.";
@@ -42,6 +43,9 @@ const OPPONENTS: [(&str, Option<Strength>); 4] = [
     ("a friend", None),
 ];
 
+/// Rows of choices on the start screen.
+const START_ROWS: usize = 3;
+
 enum Mode {
     Start,
     Play(Box<App>),
@@ -51,6 +55,7 @@ struct Screen {
     mode: Mode,
     opponent: usize,
     colour: Side,
+    jacoby: bool,
     row: usize,
     help: Option<u16>,
     cursor: Cursor,
@@ -71,6 +76,7 @@ impl Screen {
             mode: Mode::Start,
             opponent: 2,
             colour: Side::White,
+            jacoby: false,
             row: 0,
             help: None,
             cursor: Cursor { col: 7, row: 1 },
@@ -99,7 +105,8 @@ impl Screen {
             }
         };
         let rng = ChaCha8Rng::seed_from_u64(self.rng.random());
-        let app = App::new(seats, rng, self.computer.take(), self.demo, now);
+        let app = App::new(seats, rng, self.computer.take(), self.demo, self.jacoby, now);
+        log::info!("new game: {seats:?}, Jacoby {}", self.jacoby);
         self.cursor = Cursor { col: 7, row: 1 };
         self.placed = None;
         self.mode = Mode::Play(Box::new(app));
@@ -113,16 +120,20 @@ impl Screen {
 
     fn start_key(&mut self, key: KeyCode, now: Instant) {
         match key {
-            KeyCode::Up | KeyCode::Char('k') => self.row = 0,
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => self.row = 1 - self.row,
+            KeyCode::Up | KeyCode::Char('k') => self.row = self.row.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.row = (self.row + 1).min(START_ROWS - 1),
+            KeyCode::Tab => self.row = (self.row + 1) % START_ROWS,
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h') | KeyCode::Char('l') => {
                 let back = matches!(key, KeyCode::Left | KeyCode::Char('h'));
-                if self.row == 0 {
-                    let n = OPPONENTS.len();
-                    self.opponent = (self.opponent + if back { n - 1 } else { 1 }) % n;
-                } else {
-                    self.colour = self.colour.other();
+                match self.row {
+                    0 => {
+                        let n = OPPONENTS.len();
+                        self.opponent = (self.opponent + if back { n - 1 } else { 1 }) % n;
+                    }
+                    1 => self.colour = self.colour.other(),
+                    _ => self.jacoby = !self.jacoby,
                 }
+                log::info!("start screen: opponent {}, colour {:?}, Jacoby {}", OPPONENTS[self.opponent].0, self.colour, self.jacoby);
             }
             KeyCode::Enter | KeyCode::Char(' ') => self.start_game(now),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
@@ -280,7 +291,7 @@ fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
     let cursor = Color::Rgb(0x38, 0xbd, 0xf8);
     let base = Style::new().bg(SURFACE);
     buf.set_style(area, base.fg(text));
-    let (w, h) = (66.min(area.width), 15.min(area.height));
+    let (w, h) = (74.min(area.width), 17.min(area.height));
     let r = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
     let block = Block::bordered().border_type(BorderType::Rounded).border_style(base.fg(Color::Rgb(0x3f, 0x3f, 0x46)));
     let inner = block.inner(r);
@@ -296,12 +307,14 @@ fn draw_start(s: &Screen, area: Rect, buf: &mut ratatui::buffer::Buffer) {
     line(buf, 5, &format!("Opponent   ◀  {opponent:<20} ▶"), choice(0));
     let colour = format!("{} {}", if s.colour == Side::White { "●" } else { "○" }, s.colour.name());
     line(buf, 7, &format!("You play   ◀  {colour:<20} ▶"), choice(1));
-    line(buf, 10, "[Enter] play   [↑↓←→] choose   [F1] rules   [Q] quit", base.fg(muted));
+    let jacoby = if s.jacoby { "on" } else { "off" };
+    line(buf, 9, &format!("Jacoby     ◀  {jacoby:<20} ▶"), choice(2));
+    line(buf, 12, "[Enter] play   [↑↓←→] choose   [F1] rules   [Q] quit", base.fg(muted));
     let credit = match &s.engine_error {
         Some(e) => format!("engine unavailable: {e}"),
         None => "engine: bgsage (Mark Higgins) · look: Backgammon TUI (Pouya Hadidi)".into(),
     };
-    line(buf, 12, &credit, base.fg(muted));
+    line(buf, 14, &credit, base.fg(muted));
 }
 
 fn draw_help(top: &mut u16, area: Rect, buf: &mut ratatui::buffer::Buffer) {
@@ -355,6 +368,9 @@ fn main() {
     };
     let mut screen = Screen::new(seed, demo, computer, engine_error);
     screen.ornate = !args.iter().any(|a| a == "--plain");
+    if args.iter().any(|a| a == "--jacoby") {
+        screen.jacoby = true;
+    }
     if demo {
         screen.start_game(Instant::now());
     }

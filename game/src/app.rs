@@ -75,12 +75,15 @@ pub struct App {
     pub score: [u32; 2],
     pub message: String,
     pub demo: bool,
+    /// Play under the Jacoby rule (gammons count only once the cube turns).
+    pub jacoby: bool,
     rng: ChaCha8Rng,
     computer: Option<Computer>,
 }
 
 impl App {
-    pub fn new(seats: [Player; 2], rng: ChaCha8Rng, computer: Option<Computer>, demo: bool, now: Instant) -> App {
+    pub fn new(seats: [Player; 2], rng: ChaCha8Rng, computer: Option<Computer>, demo: bool, jacoby: bool,
+               now: Instant) -> App {
         let view = if seats[0] == Player::Human || seats[1] != Player::Human { Side::White } else { Side::Black };
         let mut app = App {
             seats,
@@ -97,6 +100,7 @@ impl App {
             score: [0, 0],
             message: String::new(),
             demo,
+            jacoby,
             rng,
             computer,
         };
@@ -137,7 +141,7 @@ impl App {
 
     pub fn new_game(&mut self, now: Instant) {
         self.pos = Position::start();
-        self.cube = Cube::default();
+        self.cube = Cube { jacoby: self.jacoby, ..Cube::default() };
         self.dice = None;
         self.plays.clear();
         self.partial.clear();
@@ -271,9 +275,12 @@ impl App {
         self.score[outcome.winner.index()] += outcome.points;
         let won = if outcome.passed {
             "the double was passed".to_string()
+        } else if outcome.jacoby {
+            format!("{}, a single under the Jacoby rule", outcome.kind.name())
         } else {
             outcome.kind.name().to_string()
         };
+        log::info!("game over: {:?} {:?} {} points, Jacoby {}", outcome.winner, outcome.kind, outcome.points, outcome.jacoby);
         let points = if outcome.points == 1 { "1 point".into() } else { format!("{} points", outcome.points) };
         self.message = format!("{} won: {won}, {points}", self.name(outcome.winner));
         self.dice = None;
@@ -316,7 +323,7 @@ impl App {
                     self.message += &format!(". {}: throw the dice", self.name(doubler));
                 }
             } else {
-                let outcome = Outcome { winner: doubler, kind: Kind::Single, points: self.cube.value, passed: true };
+                let outcome = Outcome { winner: doubler, kind: Kind::Single, points: self.cube.value, passed: true, jacoby: false };
                 self.finish(outcome, now);
             }
         }
@@ -471,7 +478,7 @@ mod tests {
 
     fn friends() -> App {
         let rng = ChaCha8Rng::seed_from_u64(3);
-        App::new([Player::Human, Player::Human], rng, None, false, Instant::now())
+        App::new([Player::Human, Player::Human], rng, None, false, false, Instant::now())
     }
 
     fn until_choosing(app: &mut App, mut now: Instant) -> Instant {
@@ -538,7 +545,7 @@ mod tests {
             let rng = ChaCha8Rng::seed_from_u64(seed);
             let seats = [Player::Computer(Strength::Hard), Player::Computer(Strength::Normal)];
             let mut now = Instant::now();
-            let mut app = App::new(seats, rng, computer.take(), true, now);
+            let mut app = App::new(seats, rng, computer.take(), true, seed % 2 == 1, now);
             let mut ticks = 0;
             while !matches!(app.phase, Phase::Over { .. }) {
                 now += Duration::from_secs(2);

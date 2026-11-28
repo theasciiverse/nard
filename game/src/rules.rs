@@ -272,11 +272,14 @@ pub fn notation(play: &Play) -> String {
 pub struct Cube {
     pub value: u32,
     pub owner: Option<Side>,
+    /// The Jacoby rule: gammons and backgammons count as single games
+    /// until the cube has been turned.
+    pub jacoby: bool,
 }
 
 impl Default for Cube {
     fn default() -> Self {
-        Cube { value: 1, owner: None }
+        Cube { value: 1, owner: None, jacoby: false }
     }
 }
 
@@ -315,6 +318,8 @@ pub struct Outcome {
     pub points: u32,
     /// The loser passed a double rather than play on.
     pub passed: bool,
+    /// A gammon or backgammon scored as a single game under the Jacoby rule.
+    pub jacoby: bool,
 }
 
 /// How a finished game scores, or `None` while it goes on.
@@ -328,7 +333,9 @@ pub fn outcome(pos: &Position, cube: Cube) -> Option<Outcome> {
     } else {
         Kind::Gammon
     };
-    Some(Outcome { winner, kind, points: kind as u32 * cube.value, passed: false })
+    let jacoby = cube.jacoby && cube.owner.is_none() && kind != Kind::Single;
+    let points = if jacoby { cube.value } else { kind as u32 * cube.value };
+    Some(Outcome { winner, kind, points, passed: false, jacoby })
 }
 
 /// The board as bgsage sees it, from the side on roll.
@@ -433,12 +440,25 @@ mod tests {
     }
 
     #[test]
+    fn jacoby_counts_a_gammon_single_until_the_cube_turns() {
+        let mut pos = position(&[(1, 1), (13, -15)]);
+        pos.men[0][OFF] = 15;
+        pos.men[0][1] = 0;
+        let centred = Cube { jacoby: true, ..Cube::default() };
+        let o = outcome(&pos, centred).unwrap();
+        assert_eq!((o.kind, o.points, o.jacoby), (Kind::Gammon, 1, true));
+        let turned = Cube { value: 2, owner: Some(Side::Black), jacoby: true };
+        let o = outcome(&pos, turned).unwrap();
+        assert_eq!((o.kind, o.points, o.jacoby), (Kind::Gammon, 4, false));
+    }
+
+    #[test]
     fn gammons_and_backgammons() {
         // Their men on our 3 point are in our home board.
         let mut pos = position(&[(1, 1), (3, -15)]);
         pos.men[0][OFF] = 15;
         pos.men[0][1] = 0;
-        let o = outcome(&pos, Cube { value: 2, owner: None }).unwrap();
+        let o = outcome(&pos, Cube { value: 2, owner: None, jacoby: false }).unwrap();
         assert_eq!((o.kind, o.points), (Kind::Backgammon, 6));
         let mut pos = position(&[(1, 1), (13, -15)]);
         pos.men[0][OFF] = 15;
